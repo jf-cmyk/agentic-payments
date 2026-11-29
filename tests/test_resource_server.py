@@ -8127,6 +8127,7 @@ def test_public_mcp_live_sample_serves_the_showcase(observability_store, test_cl
     # The showcase's paid URL stays; the free connector pointer is added.
     assert "selection_source=live_showcase" in body["next_step"]["paid_url"]
     assert "/claude-connector" in body["next_step"]["free_live_data"]
+    assert "free_live_sample" not in body["next_step"]
 
     refused, _ = _public_mcp_call(test_client, "get_live_sample", {"symbol": "ETHUSD"})
     assert refused["status"] == "unavailable"

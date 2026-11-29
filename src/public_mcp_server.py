@@ -271,14 +271,16 @@ async def public_get_live_sample(symbol: str | None = None) -> str:
         request = get_http_request()
     except Exception:  # noqa: BLE001 - outside HTTP (stdio, tests) there is no request
         request = None
+    step = _next_step() or {}
+    step.pop("free_live_sample", None)  # the caller just used it
     try:
         sample = await live_showcase.fetch_showcase(symbol, request)
     except Exception as exc:  # noqa: BLE001 - HTTPException detail or upstream error
         detail = getattr(exc, "detail", None) or str(exc)
         return json.dumps(
-            {"status": "unavailable", "error": detail, "next_step": _next_step()}, indent=2
+            {"status": "unavailable", "error": detail, "next_step": step or None}, indent=2
         )
-    sample["next_step"] = {**sample.get("next_step", {}), **(_next_step() or {})}
+    sample["next_step"] = {**sample.get("next_step", {}), **step}
     return json.dumps(sample, indent=2, default=str)
 
 
