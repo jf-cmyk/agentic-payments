@@ -767,8 +767,10 @@ _PAGE = r"""<!doctype html>
     const heads = [{ label: "Connector" }, ...f.steps.map((s) => ({ label: f.step_labels[s], num: true }))];
     table($("signin-table"), heads,
       Object.entries(f.connectors).map(([c, counts]) => [c, ...f.steps.map((s) => fmtInt(counts[s]))]));
-    table($("signin-days"), [{ label: "Day (all connectors)" }, ...heads.slice(1)],
-      f.by_day.slice(-14).reverse().map((d) => [d.date, ...f.steps.map((s) => fmtInt(d[s]))]));
+    const days = [...new Set(f.by_day.map((d) => d.date))].slice(-14);
+    table($("signin-days"), [{ label: "Day" }, { label: "Connector" }, ...heads.slice(1)],
+      f.by_day.filter((d) => days.includes(d.date)).reverse()
+        .map((d) => [d.date, d.connector, ...f.steps.map((s) => fmtInt(d[s]))]));
   }
 
   function renderPlan(data) {

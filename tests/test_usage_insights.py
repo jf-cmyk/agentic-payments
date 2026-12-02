@@ -158,6 +158,8 @@ def test_signin_funnel_counts_oauth_steps_per_connector(tmp_path):
         ("/anthropic/mcp/auth/callback", 302, "anthropic_mcp"),
         ("/anthropic/mcp/token", 200, "anthropic_mcp"),
         ("/cursor/mcp/token", 400, "cursor_mcp"),
+        ("/openai/mcp/authorize", 400, "openai_mcp"),  # e.g. redirect URI not allowlisted
+        ("/openai/mcp/register", 400, "openai_mcp"),
         ("/anthropic/mcp", 200, "anthropic_mcp"),  # signed-in transport is not a step
         ("/mcp/server", 401, "public_mcp"),
     ]
@@ -166,12 +168,32 @@ def test_signin_funnel_counts_oauth_steps_per_connector(tmp_path):
 
     funnel = _build(store)["signin_funnel"]
     assert funnel["connectors"]["anthropic"] == {
-        "metadata": 1, "unauthorized": 1, "register": 1, "authorize": 2,
-        "callback": 1, "token_ok": 1, "token_failed": 0,
+        "metadata": 1, "unauthorized": 1, "register": 1, "register_failed": 0,
+        "authorize": 2, "authorize_failed": 0, "callback": 1, "token_ok": 1, "token_failed": 0,
     }
     assert funnel["connectors"]["cursor"]["token_failed"] == 1
-    assert sum(funnel["connectors"]["openai"].values()) == 0
-    assert len(funnel["by_day"]) == 1 and funnel["by_day"][0]["authorize"] == 2
+    openai = funnel["connectors"]["openai"]
+    assert openai["authorize_failed"] == 1 and openai["register_failed"] == 1
+    assert openai["authorize"] == 0 and openai["register"] == 0
+    by_day = {row["connector"]: row for row in funnel["by_day"]}
+    assert set(by_day) == {"anthropic", "cursor", "openai"}
+    assert by_day["anthropic"]["authorize"] == 2 and by_day["cursor"]["token_failed"] == 1
+
+
+def test_connector_refusing_most_tokens_raises_a_signin_issue(tmp_path):
+    store = UsageEventStore(tmp_path / "usage.db")
+    for _ in range(25):
+        _call(store, "/openai/mcp/token", None, ua="openai-mcp/1.0", ip="6.6.6.6",
+              status=401, surface="openai_mcp")
+    _call(store, "/openai/mcp/token", None, ua="openai-mcp/1.0", ip="6.6.6.6",
+          status=200, surface="openai_mcp")
+    for _ in range(25):  # healthy connector: refusals below successes raise nothing
+        _call(store, "/anthropic/mcp/token", None, ua="Claude-User", ip="5.5.5.5",
+              status=200, surface="anthropic_mcp")
+
+    titles = [issue["title"] for issue in _build(store)["assessment"]]
+    assert "The openai connector refuses most token requests" in titles
+    assert not any("anthropic connector refuses" in t for t in titles)
 
 
 def test_connector_signin_routes_keep_their_own_endpoint_label():
