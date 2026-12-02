@@ -238,6 +238,7 @@ def _referrer_host(referrer: str | None) -> str:
 
 
 SIGNIN_CONNECTORS = ("anthropic", "cursor", "openai")
+MIN_TOKEN_FAILURES = 20  # below this, a few expired refresh tokens are normal noise
 SIGNIN_STEPS = (
     ("metadata", "Read sign-in metadata"),
     ("unauthorized", "MCP call without token (401)"),
@@ -965,14 +966,14 @@ class UsageInsights:
             (since_iso,),
         ).fetchall()
         totals: dict[str, Counter[str]] = {c: Counter() for c in SIGNIN_CONNECTORS}
-        by_day: dict[str, Counter[str]] = defaultdict(Counter)
+        by_day: dict[tuple[str, str], Counter[str]] = defaultdict(Counter)
         for row in rows:
             step = signin_step(row["endpoint"] or "", int(row["status_code"] or 0))
             if step is None:
                 continue
             connector, name = step
             totals[connector][name] += row["n"]
-            by_day[row["day"]][name] += row["n"]
+            by_day[(row["day"], connector)][name] += row["n"]
         return {
             "steps": [name for name, _ in SIGNIN_STEPS],
             "step_labels": dict(SIGNIN_STEPS),
@@ -981,8 +982,9 @@ class UsageInsights:
                 for connector, counts in totals.items()
             },
             "by_day": [
-                {"date": day, **{name: by_day[day][name] for name, _ in SIGNIN_STEPS}}
-                for day in sorted(by_day)
+                {"date": day, "connector": connector,
+                 **{name: by_day[(day, connector)][name] for name, _ in SIGNIN_STEPS}}
+                for day, connector in sorted(by_day)
             ],
         }
 
@@ -1099,6 +1101,17 @@ def build_assessment(result: dict[str, Any]) -> list[dict[str, Any]]:
             "Look up the bursty payer wallets on-chain and ask whether they are an "
             "integration test or an agent loop. If a wallet turns out to be yours, add it to "
             f"{INTERNAL_WALLETS_ENV} so the dashboard separates it.")
+
+    for connector, counts in result.get("signin_funnel", {}).get("connectors", {}).items():
+        failed, issued = counts.get("token_failed", 0), counts.get("token_ok", 0)
+        if failed >= MIN_TOKEN_FAILURES and failed > issued:
+            add("P1", "Sign-in", f"The {connector} connector refuses most token requests",
+                f"{failed:,} token requests were refused and {issued:,} succeeded. Refusals "
+                "without a matching sign-in are usually a client refreshing with a client "
+                "registration or refresh token this server no longer has.",
+                "Read the server log for the token endpoint's error code (invalid_client or "
+                "invalid_grant). If the client is stuck, it has to sign in again; check the "
+                "connector's directory listing still points at this server.")
 
     monitor_share = kpis["monitor_share"]["value"]
     if monitor_share is not None and total_calls >= MIN_SAMPLE and monitor_share > 0.3:
