@@ -243,7 +243,9 @@ SIGNIN_STEPS = (
     ("metadata", "Read sign-in metadata"),
     ("unauthorized", "MCP call without token (401)"),
     ("register", "Registered client"),
+    ("register_failed", "Registration refused"),
     ("authorize", "Opened sign-in"),
+    ("authorize_failed", "Sign-in refused before Clerk"),
     ("callback", "Returned from Clerk"),
     ("token_ok", "Token issued or refreshed"),
     ("token_failed", "Token refused"),
@@ -263,10 +265,10 @@ def signin_step(endpoint: str, status_code: int) -> tuple[str, str] | None:
     ok = 0 < status_code < 400
     if rest == "" and status_code == 401:
         return connector, "unauthorized"
-    if rest == "register" and ok:
-        return connector, "register"
-    if rest == "authorize" and ok:
-        return connector, "authorize"
+    if rest == "register":
+        return connector, "register" if ok else "register_failed"
+    if rest == "authorize":
+        return connector, "authorize" if ok else "authorize_failed"
     if rest == "auth/callback" and ok:
         return connector, "callback"
     if rest == "token":
