@@ -239,27 +239,34 @@ def build_welcome_email(user: dict[str, str]) -> dict[str, str]:
         f"per month with a free trial: {trial}\n"
         f"Compare plans: {pricing}\n\n"
         "Reply to this email if anything is unclear. We read every message.\n\n"
-        "Blocksize Capital GmbH\n"
-        f"Data terms: {TERMS_URL}\n"
+        "The Blocksize team\n\n"
+        f"{LEGAL_TEXT}Data terms: {TERMS_URL}\n"
         "You receive this because you created a Blocksize connector account.\n"
     )
-    body_html = (
-        f"<p>{html.escape(greeting)}</p>"
-        "<p>Thanks for connecting Blocksize live market data. Your account includes "
-        f"<b>{allowance_label()} free live-data credits every calendar month</b>. "
-        f"{html.escape(credit_usage_sentence())}</p>"
-        "<p>Try it now in your assistant:</p><ul>"
-        "<li>\"What is the current multi-venue VWAP for BTC/USD?\"</li>"
-        "<li>\"Compare the bid/ask spread for ETH/USD and SOL/USD.\"</li>"
-        "<li>\"Run a pre-trade check on SOL/USD before I buy $500.\"</li>"
-        "<li>\"How many Blocksize credits do I have left this month?\"</li></ul>"
-        f"<p>Quickstart and examples: <a href='{quickstart}'>{quickstart}</a></p>"
-        "<p>The free tier is an evaluation licence with \"Data by Blocksize\" attribution. "
-        "When you need production use, more feeds or history, plans start at EUR 49 per month "
-        f"with a <a href='{trial}'>free trial</a>. <a href='{pricing}'>Compare plans</a>.</p>"
-        "<p>Reply to this email if anything is unclear. We read every message.</p>"
-        f"<p style='color:#777;font-size:12px'>Blocksize Capital GmbH · <a href='{TERMS_URL}'>Data terms</a> · "
-        "You receive this because you created a Blocksize connector account.</p>"
+    body_html = _layout(
+        preheader=f"{allowance_label()} free live-data credits every month, and how to use them.",
+        heading="Your live market data access",
+        body=(
+            _p(html.escape(greeting))
+            + _p("Thanks for connecting Blocksize live market data. Your account includes "
+                 f"<b>{allowance_label()} free live-data credits every calendar month</b>. "
+                 f"{html.escape(credit_usage_sentence())}")
+            + _p("Try it now in your assistant:")
+            + _prompts([
+                "What is the current multi-venue VWAP for BTC/USD?",
+                "Compare the bid/ask spread for ETH/USD and SOL/USD.",
+                "Run a pre-trade check on SOL/USD before I buy $500.",
+                "How many Blocksize credits do I have left this month?",
+            ])
+        ),
+        cta=("Open the quickstart", quickstart),
+        after=(
+            _p("The free tier is an evaluation licence with &ldquo;Data by Blocksize&rdquo; attribution. "
+               "When you need production use, more feeds or history, plans start at EUR 49 per month "
+               f"with a free trial. {_a(trial, 'Start a free trial')} &middot; {_a(pricing, 'Compare plans')}",
+               small=True)
+            + _p("Reply to this email if anything is unclear. We read every message.")
+        ),
     )
     return {"subject": "Your Blocksize live market data access", "text": text, "html": body_html}
 
@@ -496,18 +503,85 @@ def _campaign_links(campaign: str) -> tuple[str, str]:
     return f"{PUBLIC_BASE}/go/free-trial?{tags}", f"{PUBLIC_BASE}/go/pricing?{tags}"
 
 
+LEGAL_TEXT = (
+    "Blocksize Capital GmbH · Bockenheimer Landstr. 17-19 · 60325 Frankfurt am Main, Germany\n"
+    "Managing Director: Christian Labetzsch · Local court (Amtsgericht) Frankfurt am Main, HRB 113470 · "
+    "VAT ID DE321106382\n"
+)
+LOGO_URL = "https://blocksize.info/images/email/blocksize-logo-email.png"
+_FONT = "font-family:Hind,Arial,Helvetica,sans-serif;"
+_BODY = _FONT + "font-size:16px;line-height:24px;color:#0A0D12;"
+_SMALL = _FONT + "font-size:14px;line-height:22px;color:#535862;"
+
+
 def _footer_text() -> str:
-    return ("\nReply to this email if anything is unclear.\n\nBlocksize Capital GmbH\n"
-            f"Data terms: {TERMS_URL}\n"
+    return ("\nReply to this email if anything is unclear.\n\nThe Blocksize team\n\n"
+            f"{LEGAL_TEXT}Data terms: {TERMS_URL}\n"
             "You receive this because you created a Blocksize connector account.\n")
 
 
-def _footer_html(trial: str, pricing: str) -> str:
+def _p(inner_html: str, *, small: bool = False) -> str:
+    """One paragraph; callers escape user-supplied text themselves."""
+    return f'<p style="margin:0 0 16px 0;{_SMALL if small else ""}">{inner_html}</p>'
+
+
+def _a(url: str, label: str) -> str:
+    return (f'<a href="{html.escape(url)}" target="_blank" style="color:#000000;font-weight:600;'
+            f'text-decoration:underline;">{html.escape(label)}</a>')
+
+
+def _prompts(prompts: list[str]) -> str:
+    rows = "".join(f'<p style="margin:0 0 6px 0;">&ldquo;{html.escape(q)}&rdquo;</p>' for q in prompts)
+    return (f'<div style="border-left:2px solid #000000;padding:2px 0 2px 16px;margin:0 0 16px 0;">'
+            f"{rows}</div>")
+
+
+def _layout(*, preheader: str, heading: str, body: str, cta: tuple[str, str] | None = None,
+            after: str = "") -> str:
+    """Branded HTML shell shared by every user email: logo, heading, body, one button, legal footer."""
+    button = ""
+    if cta:
+        label, url = cta
+        button = (
+            '<tr><td style="padding:0 40px 8px 40px;"><table role="presentation" cellpadding="0" '
+            'cellspacing="0" border="0"><tr><td bgcolor="#000000" style="background-color:#000000;'
+            'border:1px solid #1E1E1E;padding:12px 28px;">'
+            f'<a href="{html.escape(url)}" target="_blank" style="display:inline-block;{_FONT}font-size:16px;'
+            f'line-height:24px;font-weight:600;color:#FFFFFF;text-decoration:none;">{html.escape(label)}</a>'
+            "</td></tr></table></td></tr>"
+        )
+    reply = html.escape(user_reply_to())
+    legal = "".join(f'<p style="margin:0 0 8px 0;">{html.escape(line)}</p>' for line in LEGAL_TEXT.splitlines())
     return (
-        f"<p>Start a <a href='{trial}'>free trial</a> or <a href='{pricing}'>compare plans</a>. "
-        "Reply to this email if anything is unclear.</p>"
-        f"<p style='color:#777;font-size:12px'>Blocksize Capital GmbH · <a href='{TERMS_URL}'>Data terms</a> · "
-        "You receive this because you created a Blocksize connector account.</p>"
+        '<!DOCTYPE html><html lang="en"><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        '<link href="https://fonts.googleapis.com/css2?family=Hind:wght@400;500;600&amp;display=swap" rel="stylesheet">'
+        '</head><body style="margin:0;padding:0;background-color:#FAFAFA;">'
+        '<div style="display:none;max-height:0;overflow:hidden;font-size:1px;line-height:1px;color:#FAFAFA;">'
+        f"{html.escape(preheader)}</div>"
+        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" '
+        'style="background-color:#FAFAFA;"><tr><td align="center" style="padding:32px 16px;">'
+        '<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" '
+        'style="width:100%;max-width:600px;background-color:#FFFFFF;">'
+        '<tr><td style="padding:40px 40px 0 40px;"><a href="https://blocksize.info" style="text-decoration:none;">'
+        f'<img width="189" height="28" alt="Blocksize" src="{LOGO_URL}" '
+        'style="display:block;width:189px;height:28px;border:0;"></a></td></tr>'
+        f'<tr><td style="padding:32px 40px 0 40px;{_FONT}font-size:24px;line-height:32px;font-weight:600;'
+        f'color:#000000;">{html.escape(heading)}</td></tr>'
+        f'<tr><td style="padding:16px 40px 8px 40px;{_BODY}">{body}</td></tr>'
+        f"{button}"
+        f'<tr><td style="padding:16px 40px 40px 40px;{_BODY}">{after}'
+        '<p style="margin:0;">The Blocksize team</p></td></tr>'
+        "</table>"
+        '<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" '
+        'style="width:100%;max-width:600px;"><tr>'
+        f'<td style="padding:24px 40px 0 40px;{_FONT}font-size:12px;line-height:18px;color:#535862;">{legal}'
+        '<p style="margin:0 0 8px 0;">You\'re getting this email because you created a Blocksize connector '
+        f'account. Questions? <a href="mailto:{reply}" style="color:#535862;text-decoration:underline;">{reply}</a>'
+        f' · <a href="{TERMS_URL}" style="color:#535862;text-decoration:underline;">Data terms</a></p>'
+        f'<p style="margin:0;"><a href="mailto:{reply}?subject=Unsubscribe" style="color:#535862;'
+        'text-decoration:underline;">Unsubscribe</a></p></td></tr></table>'
+        "</td></tr></table></body></html>"
     )
 
 
@@ -533,11 +607,16 @@ def build_threshold_email(user: dict[str, Any], pct: int, snapshot: dict[str, An
         f"with a free trial: {trial}\nCompare plans: {pricing}\n"
         + _footer_text()
     )
-    body_html = (
-        f"<p>{html.escape(greeting)}</p><p>{html.escape(lead)}</p>"
-        "<p>If Blocksize data is becoming part of a workflow, a subscription removes the "
-        "monthly limit and adds more feeds and history. Plans start at EUR 49 per month.</p>"
-        + _footer_html(trial, pricing)
+    body_html = _layout(
+        preheader=lead,
+        heading=subject.replace(" Blocksize", ""),
+        body=(
+            _p(html.escape(greeting)) + _p(html.escape(lead))
+            + _p("If Blocksize data is becoming part of a workflow, a subscription removes the "
+                 "monthly limit and adds more feeds and history. Plans start at EUR 49 per month.")
+        ),
+        cta=("Start your free trial", trial),
+        after=_p(f"Or {_a(pricing, 'compare plans')}. Reply to this email if anything is unclear.", small=True),
     )
     return {"subject": subject, "text": text, "html": body_html}
 
@@ -560,16 +639,25 @@ def build_nudge_email(user: dict[str, Any]) -> dict[str, str]:
         f"Compare plans: {pricing}\n"
         + _footer_text()
     )
-    body_html = (
-        f"<p>{html.escape(greeting)}</p>"
-        "<p>You connected Blocksize live market data two days ago but have not fetched a price yet. "
-        f"Your {allowance_label()} free credits for this month are waiting.</p>"
-        "<p>Try one of these in your assistant:</p><ul>"
-        "<li>\"What is the current multi-venue VWAP for BTC/USD?\"</li>"
-        "<li>\"Compare the bid/ask spread for ETH/USD and SOL/USD.\"</li></ul>"
-        f"<p>Quickstart: <a href='{quickstart}'>{quickstart}</a></p>"
-        "<p>If something got in the way, reply and tell us. We read every message.</p>"
-        + _footer_html(trial, pricing)
+    body_html = _layout(
+        preheader="Fetch your first live price in one prompt.",
+        heading="Your free credits are waiting",
+        body=(
+            _p(html.escape(greeting))
+            + _p("You connected Blocksize live market data two days ago but have not fetched a price yet. "
+                 f"Your {allowance_label()} free credits for this month are waiting.")
+            + _p("Try one of these in your assistant:")
+            + _prompts([
+                "What is the current multi-venue VWAP for BTC/USD?",
+                "Compare the bid/ask spread for ETH/USD and SOL/USD.",
+            ])
+        ),
+        cta=("Open the quickstart", quickstart),
+        after=(
+            _p("If something got in the way, reply and tell us. We read every message.")
+            + _p("When you need production use, plans start at EUR 49 per month with a free trial. "
+                 f"{_a(trial, 'Start a free trial')} &middot; {_a(pricing, 'Compare plans')}", small=True)
+        ),
     )
     return {"subject": "Your Blocksize credits are waiting", "text": text, "html": body_html}
 
@@ -596,10 +684,13 @@ def build_checkin_email(user: dict[str, Any]) -> dict[str, str]:
         f"Free trial: {trial}\nCompare plans: {pricing}\nPay per call: {pay_per_call}\n"
         + _footer_text()
     )
-    body_html = (
-        f"<p>{html.escape(greeting)}</p><p>{html.escape(question)}</p><p>{html.escape(routes)}</p>"
-        f"<p><a href='{pay_per_call}'>Pay per call quickstart</a></p>"
-        + _footer_html(trial, pricing)
+    body_html = _layout(
+        preheader="What are you using Blocksize data for?",
+        heading="How is Blocksize data working for you?",
+        body=_p(html.escape(greeting)) + _p(html.escape(question)) + _p(html.escape(routes)),
+        cta=("Start your free trial", trial),
+        after=_p(f"{_a(pay_per_call, 'Pay per call quickstart')} &middot; {_a(pricing, 'Compare plans')}",
+                 small=True),
     )
     return {"subject": "How is Blocksize data working for you?", "text": text, "html": body_html}
 

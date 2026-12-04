@@ -145,3 +145,22 @@ def test_checkin_goes_only_to_week_old_signups_that_made_a_live_call(lifecycle_e
     # The nudge still reaches only the two-day-old idle signup, not the idle week-old one.
     assert asyncio.run(signup_alerts.send_nudges(store, now=now)) == 1
     assert mail[-1]["to"] == ["recent@example.com"]
+
+
+def test_user_emails_share_the_branded_layout(lifecycle_env):
+    user = {"name": "<b>Evil</b> Sam", "email": "sam@example.com"}
+    snap = {"period": "2026-09", "monthly_limit": 30000, "credits_remaining": 6000, "resets_at": "2026-10-01"}
+    emails = [
+        signup_alerts.build_welcome_email({**user, "email_verified": "verified", "user_id": "u"}),
+        signup_alerts.build_nudge_email(user),
+        signup_alerts.build_checkin_email(user),
+        signup_alerts.build_threshold_email(user, 80, snap),
+        signup_alerts.build_threshold_email(user, 100, snap),
+    ]
+    for message in emails:
+        page = message["html"]
+        assert page.startswith("<!DOCTYPE html>") and signup_alerts.LOGO_URL in page
+        assert "HRB 113470" in page and "Data terms" in page
+        assert "mailto:connect@blocksize-capital.com?subject=Unsubscribe" in page
+        assert "<b>Evil</b>" not in page and "Hi &lt;b&gt;Evil&lt;/b&gt;," in page
+        assert "HRB 113470" in message["text"]
