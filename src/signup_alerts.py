@@ -73,6 +73,11 @@ def alert_recipient() -> str:
     return os.environ.get("SIGNUP_ALERT_TO", "jf@blocksize-capital.com").strip()
 
 
+def user_reply_to() -> str:
+    """Where users' replies to lifecycle emails go: a shared inbox, not the operator's own address."""
+    return os.environ.get("USER_EMAIL_REPLY_TO", "connect@blocksize-capital.com").strip()
+
+
 def user_email_sender() -> str:
     """Sender for emails to users; empty means user emails are off."""
     return os.environ.get("USER_EMAIL_FROM", "").strip()
@@ -323,7 +328,7 @@ async def handle_webhook(headers: dict[str, str], body: bytes, *, post=None) -> 
         try:
             await send_email(
                 build_welcome_email(user), to=user["email"], sender=sender,
-                reply_to=alert_recipient(), post=post,
+                reply_to=user_reply_to(), post=post,
             )
             welcome = "sent"
         except SignupAlertError:
@@ -616,7 +621,7 @@ async def notify_threshold(store, grant_hash: str, pct: int, snapshot: dict[str,
         return "already_sent"
     try:
         await send_email(build_threshold_email(user, pct, snapshot), to=str(user["email"]),
-                         sender=user_email_sender(), reply_to=alert_recipient(), post=post)
+                         sender=user_email_sender(), reply_to=user_reply_to(), post=post)
     except SignupAlertError:
         # Give the claim back so the email is retried on the next crossing or run.
         store.release_milestone(milestone, grant_hash)
@@ -684,7 +689,7 @@ async def _send_lifecycle(
             continue
         try:
             await send_email(build(signup), to=str(signup["email"]),
-                             sender=user_email_sender(), reply_to=alert_recipient(), post=post)
+                             sender=user_email_sender(), reply_to=user_reply_to(), post=post)
         except SignupAlertError:
             store.release_milestone(milestone, grant_hash)
             logger.warning("%s email failed; will retry on the next run", reason)
