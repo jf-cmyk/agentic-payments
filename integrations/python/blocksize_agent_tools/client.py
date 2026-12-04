@@ -1,4 +1,4 @@
-"""Small dependency-free HTTP client shared by the Python agent examples."""
+"""Small dependency-free Blocksize HTTP client shared by every framework integration."""
 
 from __future__ import annotations
 

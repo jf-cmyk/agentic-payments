@@ -1,9 +1,14 @@
-import { tool } from "ai";
+import { tool, type Tool } from "ai";
 import { z } from "zod";
 
 import { getBlocksizeBidAsk, getBlocksizeVwap } from "../typescript/blocksize.js";
 
-export function createBlocksizeTools(agentId: string) {
+export type BlocksizeTool = Tool<{ pair: string }, Record<string, unknown>>;
+
+export function createBlocksizeTools(agentId: string): {
+  blocksizeVwap: BlocksizeTool;
+  blocksizeBidAsk: BlocksizeTool;
+} {
   return {
     blocksizeVwap: tool({
       description: "Get a live Blocksize VWAP with source timestamp and citation metadata.",

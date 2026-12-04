@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import json
+import tomllib
 from email.message import Message
 from pathlib import Path
 from urllib.error import HTTPError
@@ -76,12 +77,17 @@ def test_python_framework_examples_parse(relative_path: str) -> None:
 
 def test_typescript_framework_examples_are_complete_and_version_pinned() -> None:
     package = json.loads((ROOT / "integrations/typescript/package.json").read_text(encoding="utf-8"))
-    assert package["dependencies"] == {
+    frameworks = {
         "@goat-sdk/core": "0.5.0",
         "ai": "7.0.37",
         "solana-agent-kit": "2.0.10",
         "zod": "3.25.76",
     }
+    assert "dependencies" not in package
+    assert package["devDependencies"] == {**frameworks, "typescript": "5.8.3"}
+    assert set(package["peerDependencies"]) == set(frameworks)
+    assert all(meta == {"optional": True} for meta in package["peerDependenciesMeta"].values())
+    assert set(package["exports"]) == {".", "./vercel-ai-sdk", "./goat", "./solana-agent-kit"}
     expected_markers = {
         "integrations/vercel-ai-sdk/blocksize-tool.ts": ["inputSchema", "getBlocksizeVwap"],
         "integrations/goat/blocksize.plugin.ts": ["PluginBase", "BlocksizeService"],
@@ -90,3 +96,14 @@ def test_typescript_framework_examples_are_complete_and_version_pinned() -> None
     for relative_path, markers in expected_markers.items():
         source = (ROOT / relative_path).read_text(encoding="utf-8")
         assert all(marker in source for marker in markers)
+
+
+def test_python_package_core_has_no_framework_dependencies() -> None:
+    project = tomllib.loads(
+        (ROOT / "integrations/python/pyproject.toml").read_text(encoding="utf-8")
+    )["project"]
+    from integrations.python import blocksize_agent_tools
+
+    assert project["dependencies"] == []
+    assert set(project["optional-dependencies"]) == {"langchain", "llamaindex", "openai-agents"}
+    assert project["version"] == blocksize_agent_tools.__version__

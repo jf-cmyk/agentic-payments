@@ -11,8 +11,8 @@ These examples expose Blocksize production market data as read-only tools for si
 | GOAT | [goat/blocksize.plugin.ts](goat/blocksize.plugin.ts) | TypeScript |
 | Solana Agent Kit | [solana-agent-kit/blocksize-tools.ts](solana-agent-kit/blocksize-tools.ts) | TypeScript |
 
-The shared clients live in `python/blocksize_http.py` and `typescript/blocksize.ts`. Start with a stable `BLOCKSIZE_AGENT_ID`; eligible new identities receive the standard starter allowance. When it is unavailable or exhausted, the same request returns an x402 challenge.
+The shared clients live in `python/blocksize_agent_tools/client.py` and `typescript/blocksize.ts`. Start with a stable `BLOCKSIZE_AGENT_ID`; eligible new identities receive the standard starter allowance. When it is unavailable or exhausted, the same request returns an x402 challenge.
 
 Python versions validated for these examples on 2026-07-23 are recorded in `python/requirements.txt`. TypeScript versions are pinned in `typescript/package.json`; Zod 3.25.76 is the compatible intersection for the current AI SDK, GOAT, and Solana Agent Kit packages.
 
-These packages are implementation-ready repository integrations. Publishing them to framework marketplaces or separate package registries remains an external release action.
+The same code ships as two installable packages named `blocksize-agent-tools`: the Python package in `python/` (core client plus `[langchain]`, `[llamaindex]` and `[openai-agents]` extras) and the npm package in `typescript/` (core client plus `/vercel-ai-sdk`, `/goat` and `/solana-agent-kit` subpaths). The Python example files above are thin wrappers around that package. See [RELEASING.md](RELEASING.md) for the publish commands.
