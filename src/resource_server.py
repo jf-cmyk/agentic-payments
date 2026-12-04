@@ -112,7 +112,7 @@ from src.marketplace_performance import (
     performance_collection_configured,
 )
 from src import claude_data_retention
-from src.connector_sign_in import SignInHintMiddleware
+from src.connector_sign_in import ConnectorSigninRecorder, SignInHintMiddleware
 from src.mcp_transport_compat import DiscoverShim, ListenStreamShim
 from src.mcp_transport_compat import ProtocolVersionCompat
 from src.mcp_transport_diagnostics import BadRequestDiagnostics, TokenEndpointDiagnostics
@@ -3080,6 +3080,9 @@ for _connector_key, _connector_app, _connector_url, _connector_server in (
         base_url=PUBLIC_BASE_URL,
         allowance_label=free_tier.allowance_label,
     )
+    # Telemetry only: once per account, note which connector it signed in on, so
+    # the usage dashboard can split Clerk sign-ups by connector.
+    _connector_app.add_middleware(ConnectorSigninRecorder, connector=_connector_key)
     # A transport 400 (parse, validation or protocol-version rejection) logs
     # what the client sent, so a directory scanner's failures are diagnosable.
     _connector_app.add_middleware(BadRequestDiagnostics, surface=f"{_connector_key}_mcp")

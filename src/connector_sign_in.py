@@ -15,6 +15,10 @@ from collections.abc import Callable
 
 from starlette.datastructures import Headers
 
+from src.connector_auth import identity_from_access_token
+from src.observability import fingerprint, record_usage_event_once
+from src.signup_alerts import grant_hash_for
+
 CLIENT_SETUP = {
     "anthropic": "Add the connector URL as a custom connector in Claude (Settings, Connectors) and sign in with a verified email when prompted.",
     "cursor": "Add the connector URL to Cursor's MCP settings and complete the sign-in it opens.",
@@ -135,3 +139,41 @@ class SignInHintMiddleware:
         headers.append((b"content-length", str(len(new_body)).encode()))
         await send({"type": "http.response.start", "status": 401, "headers": headers})
         await send({"type": "http.response.body", "body": new_body})
+
+
+class ConnectorSigninRecorder:
+    """Pure ASGI: after a signed-in MCP request ends, note once that the account used this connector.
+
+    The usage dashboard joins the event to Clerk's ``clerk_user_created`` by
+    ``grant_hash`` to tell which connector a sign-up came from. It runs only
+    after the response is complete and swallows every error, so it can never
+    change a status, body, redirect or header.
+    """
+
+    def __init__(self, app, *, connector: str) -> None:
+        self.app = app
+        self.surface = f"{connector}_mcp"
+        # shortcut: per-process set of accounts already noted, grows with accounts; fine at current scale.
+        self._seen: set[str] = set()
+
+    async def __call__(self, scope, receive, send):
+        await self.app(scope, receive, send)
+        if scope["type"] == "http":
+            self._note(scope)
+
+    def _note(self, scope) -> None:
+        try:
+            token = getattr(scope.get("user"), "access_token", None)
+            identity = identity_from_access_token(token) if token else None
+            grant_hash = grant_hash_for(identity.email) if identity and identity.email else None
+            if not grant_hash or grant_hash in self._seen:
+                return
+            self._seen.add(grant_hash)
+            record_usage_event_once(
+                "connector_account_seen",
+                fingerprint(f"{self.surface}:{grant_hash}"),
+                surface=self.surface,
+                metadata={"grant_hash": grant_hash},
+            )
+        except Exception:
+            return

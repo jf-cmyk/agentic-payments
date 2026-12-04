@@ -252,6 +252,18 @@ SIGNIN_STEPS = (
 )
 
 
+SIGNUP_SOURCES = (("claude", "Claude"), ("chatgpt", "ChatGPT"), ("cursor", "Cursor"),
+                  ("unknown", "Unknown"))
+# Connector surfaces whose events carry grant_hash: free-tier events use the
+# client label (claude_mcp), the sign-in recorder uses the mount (anthropic_mcp).
+SIGNUP_SOURCE_SURFACES = {"anthropic_mcp": "claude", "claude_mcp": "claude",
+                          "openai_mcp": "chatgpt", "cursor_mcp": "cursor"}
+# Clerk's webhook can arrive after the first signed-in connector request.
+SIGNUP_MATCH_BEFORE = timedelta(hours=1)
+SIGNUP_MATCH_AFTER = timedelta(hours=24)
+SETUP_PAGES = ("/claude-connector",)
+
+
 def signin_step(endpoint: str, status_code: int) -> tuple[str, str] | None:
     """Map one connector request to (connector, sign-in step), or None."""
     metadata_prefix = "/.well-known/oauth-protected-resource/"
@@ -402,6 +414,7 @@ class UsageInsights:
             ).fetchall()
             p95_latency = self._p95_latency(conn, current_start_iso)
             signin_funnel = self._signin_funnel(conn, current_start_iso)
+            signup_sources = self._signup_sources(conn, current_start)
 
         # Claude connector events are deleted after RETENTION_DAYS. When the
         # previous window reaches past that, compare like for like: leave those
@@ -502,6 +515,7 @@ class UsageInsights:
             "paid": paid,
             "health": health,
             "signin_funnel": signin_funnel,
+            "signup_sources": signup_sources,
             "user_agents": [
                 {
                     "user_agent": ua or "(none)",
@@ -991,6 +1005,77 @@ class UsageInsights:
         }
 
     @staticmethod
+    def _signup_sources(conn: sqlite3.Connection, since: datetime) -> dict[str, Any]:
+        """Name the connector each Clerk sign-up first used, joined on grant_hash."""
+        surfaces = tuple(SIGNUP_SOURCE_SURFACES)
+        uses: dict[str, list[tuple[datetime, str]]] = defaultdict(list)
+        for row in conn.execute(
+            f"""
+            SELECT timestamp, surface, {_meta('grant_hash')} AS grant_hash
+            FROM usage_events
+            WHERE timestamp >= ? AND surface IN ({",".join("?" for _ in surfaces)})
+              AND metadata_json LIKE '%grant_hash%' AND {NOT_SYNTHETIC_SQL}
+            ORDER BY timestamp ASC, id ASC
+            """,
+            ((since - SIGNUP_MATCH_BEFORE).isoformat(), *surfaces),
+        ):
+            if row["grant_hash"]:
+                uses[row["grant_hash"]].append(
+                    (_parse_ts(row["timestamp"]), SIGNUP_SOURCE_SURFACES[row["surface"]])
+                )
+        totals: Counter[str] = Counter()
+        by_day: dict[str, Counter[str]] = defaultdict(Counter)
+        for row in conn.execute(
+            f"""
+            SELECT timestamp, {_meta('grant_hash')} AS grant_hash
+            FROM usage_events
+            WHERE event = 'clerk_user_created' AND timestamp >= ?
+            """,
+            (since.isoformat(),),
+        ):
+            at = _parse_ts(row["timestamp"])
+            source = next(
+                (
+                    name
+                    for ts, name in uses.get(row["grant_hash"] or "", ())
+                    if at - SIGNUP_MATCH_BEFORE <= ts <= at + SIGNUP_MATCH_AFTER
+                ),
+                "unknown",
+            )
+            totals[source] += 1
+            by_day[row["timestamp"][:10]][source] += 1
+        landing: Counter[tuple[str, str]] = Counter()
+        for row in conn.execute(
+            f"""
+            SELECT endpoint, referrer, user_agent, {_meta('utm_source')} AS utm_source
+            FROM usage_events
+            WHERE timestamp >= ? AND event = 'http_request'
+              AND (endpoint IN ({",".join("?" for _ in SETUP_PAGES)}) OR endpoint LIKE '/go/%')
+              AND status_code >= 200 AND status_code < 400 AND {NOT_SYNTHETIC_SQL}
+            """,
+            (since.isoformat(), *SETUP_PAGES),
+        ):
+            if is_monitor_user_agent(row["user_agent"]):
+                continue
+            source = row["utm_source"] or _referrer_host(row["referrer"]) or "unknown"
+            landing[(row["endpoint"], str(source))] += 1
+        total = sum(totals.values())
+        return {
+            "sources": [{"id": sid, "label": label} for sid, label in SIGNUP_SOURCES],
+            "totals": {sid: totals[sid] for sid, _ in SIGNUP_SOURCES},
+            "total": total,
+            "attributed_rate": _rate(total - totals["unknown"], total),
+            "by_day": [
+                {"date": day, **{sid: by_day[day][sid] for sid, _ in SIGNUP_SOURCES}}
+                for day in sorted(by_day)
+            ],
+            "landing": [
+                {"page": page, "source": source, "visits": visits}
+                for (page, source), visits in landing.most_common(15)
+            ],
+        }
+
+    @staticmethod
     def _paid(pay: dict[str, Any]) -> dict[str, Any]:
         by_network: Counter[str] = Counter(row["network"] for row in pay["rows"])
         by_ticker: Counter[str] = Counter(row["ticker"] for row in pay["rows"])
@@ -1017,6 +1102,15 @@ DEFINITIONS = {
         "Requests per OAuth step on the Claude, Cursor and OpenAI connectors. Clients "
         "re-read metadata and refresh tokens, so steps count requests, not people; "
         "'Opened sign-in' to 'Returned from Clerk' is the closest view of sign-in drop-off."
+    ),
+    "sign-ups by source": (
+        "Clerk sign-ups (user.created) per day, split by the connector the account "
+        "first signed in on from 1 hour before to 24 hours after the sign-up, joined "
+        "on the salted grant hash. Sign-ups that used no connector in that span "
+        "(Matrix, agent registration, a later connection) count as unknown; so do "
+        f"Claude ones once Claude events are deleted after {RETENTION_DAYS} days. "
+        "Landing sources are setup-page and /go visits by utm_source or referrer "
+        "host, monitors excluded; they are not joined to accounts."
     ),
     "call": (
         "One request to the HTTP API under /v1, or one MCP tool call on any "

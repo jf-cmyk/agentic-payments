@@ -457,3 +457,61 @@ def test_mcp_registry_listing_url_is_its_own_avenue():
 
     assert channel_for(surface="public_mcp", user_agent="node", utm_source="mcp-registry") == "mcp_registry"
     assert CHANNEL_LABELS["mcp_registry"] == "MCP Registry"
+
+
+def _at(store: UsageEventStore, when: datetime) -> None:
+    """Move the last recorded event to ``when``."""
+    with sqlite3.connect(store.db_path) as conn:
+        conn.execute("UPDATE usage_events SET timestamp = ? WHERE id = (SELECT MAX(id) FROM usage_events)",
+                     (when.isoformat(),))
+
+
+def test_signups_are_split_by_the_connector_they_first_signed_in_on(tmp_path):
+    store = UsageEventStore(tmp_path / "usage.db")
+    now = datetime.now(UTC)
+
+    def signup(grant: str, when: datetime) -> None:
+        store.record("clerk_user_created", surface="clerk", metadata={"grant_hash": grant})
+        _at(store, when)
+
+    def used(grant: str, surface: str, when: datetime, **extra) -> None:
+        store.record("connector_account_seen", surface=surface, metadata={"grant_hash": grant, **extra})
+        _at(store, when)
+
+    signup("g-claude", now - timedelta(minutes=5))
+    used("g-claude", "anthropic_mcp", now - timedelta(minutes=4))
+    used("g-claude", "openai_mcp", now - timedelta(minutes=1))  # a second connector later
+    signup("g-chatgpt", now - timedelta(hours=2))
+    store.record("free_tier_grant_created", surface="openai_mcp", metadata={"grant_hash": "g-chatgpt"})
+    _at(store, now - timedelta(hours=2, minutes=30))  # the Clerk webhook arrived late
+    signup("g-late", now - timedelta(days=3))
+    used("g-late", "cursor_mcp", now - timedelta(days=1))  # connected two days later
+    signup("g-none", now - timedelta(days=3))
+    signup("g-test", now - timedelta(minutes=5))
+    used("g-test", "cursor_mcp", now - timedelta(minutes=4), synthetic=True)
+
+    _call(store, "/claude-connector", None, ua="Mozilla/5.0", ip="1.1.1.1", status=200,
+          metadata={"utm_source": "newsletter"})
+    _call(store, "/claude-connector", None, ua="Mozilla/5.0", ip="1.1.1.2", status=200,
+          referrer="https://www.google.com/search")
+    _call(store, "/claude-connector", None, ua="TridentStatus/1.0", ip="1.1.1.3", status=200)
+    _call(store, "/go/free-trial", None, ua="Mozilla/5.0", ip="1.1.1.4", status=307)
+
+    result = _build(store)
+    sources = result["signup_sources"]
+    assert sources["totals"] == {"claude": 1, "chatgpt": 1, "cursor": 0, "unknown": 3}
+    assert sources["total"] == 5
+    assert sources["attributed_rate"] == pytest.approx(0.4)
+    assert sum(day["unknown"] for day in sources["by_day"]) == 3
+    assert {(r["page"], r["source"]): r["visits"] for r in sources["landing"]} == {
+        ("/claude-connector", "newsletter"): 1,
+        ("/claude-connector", "www.google.com"): 1,
+        ("/go/free-trial", "unknown"): 1,
+    }
+    assert "sign-ups by source" in result["definitions"]
+
+
+def test_no_signups_leave_an_empty_source_split(tmp_path):
+    sources = _build(UsageEventStore(tmp_path / "usage.db"))["signup_sources"]
+    assert sources["total"] == 0 and sources["attributed_rate"] is None
+    assert sources["by_day"] == [] and sources["landing"] == []

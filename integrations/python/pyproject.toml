@@ -1,0 +1,29 @@
+[project]
+name = "blocksize-agent-tools"
+version = "0.1.0"
+description = "Blocksize live market data tools for LangChain, LlamaIndex and OpenAI Agents SDK agents, with x402 pay-per-call."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+authors = [{ name = "Blocksize Capital" }]
+keywords = ["blocksize", "market-data", "x402", "ai-agents", "langchain", "llamaindex", "openai-agents"]
+dependencies = []
+
+[project.optional-dependencies]
+langchain = ["langchain>=1.3.14"]
+llamaindex = ["llama-index-core>=0.14.23"]
+openai-agents = ["openai-agents>=0.18.3"]
+
+[project.urls]
+Homepage = "https://mcp.blocksize.info"
+Source = "https://github.com/jf-cmyk/agentic-payments/tree/main/integrations/python"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["blocksize_agent_tools"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/blocksize_agent_tools", "/README.md"]
