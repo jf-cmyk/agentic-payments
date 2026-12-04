@@ -60,7 +60,7 @@ def test_threshold_email_once_per_threshold_per_month(lifecycle_env, mail):
     assert "80%" in mail[0]["subject"] and "3,000 remain" in mail[0]["text"]
     assert "used up" in mail[1]["subject"] and "reset on 2026-10-01" in mail[1]["text"]
     assert "utm_campaign=free-tier-100" in mail[1]["text"]
-    assert all(m["from"] == "Blocksize <hello@blocksize.info>" and m["reply_to"] == "owner@example.com" for m in mail)
+    assert all(m["from"] == "Blocksize <hello@blocksize.info>" and m["reply_to"] == "connect@blocksize-capital.com" for m in mail)
     # New month, same threshold: allowed again.
     assert asyncio.run(signup_alerts.notify_threshold(store, h, 80, {**snap, "period": "2026-10"})) == "sent"
 

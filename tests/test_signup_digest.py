@@ -66,7 +66,7 @@ def test_webhook_stores_signup_and_sends_welcome_when_sender_configured(store_en
     assert [m["to"] for m in mail] == [["owner@example.com"], ["new.user@example.com"]]
     welcome = mail[1]
     assert welcome["from"] == "Blocksize <hello@blocksize.info>"
-    assert welcome["reply_to"] == "owner@example.com"
+    assert welcome["reply_to"] == "connect@blocksize-capital.com"
     assert f"{free_tier.allowance_label()} free live-data credits" in welcome["text"]
     assert "Run a pre-trade check" in welcome["text"]
     assert "utm_campaign=free-tier-welcome" in welcome["text"]
