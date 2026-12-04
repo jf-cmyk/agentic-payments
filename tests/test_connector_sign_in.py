@@ -4,7 +4,8 @@ import json
 import httpx
 import pytest
 
-from src.connector_sign_in import SignInHintMiddleware, sign_in_hint
+from src.connector_sign_in import ConnectorSigninRecorder, SignInHintMiddleware, sign_in_hint
+from src.signup_alerts import grant_hash_for
 
 WWW_AUTH = (
     'Bearer error="invalid_token", error_description="Authentication failed.", '
@@ -120,3 +121,53 @@ def test_hint_names_each_client_differently():
         )
         assert word in hint["how"]
         assert hint["resource_metadata"].endswith(f"/{connector}/mcp")
+
+
+def recorder_app(*, user=None, fail=False):
+    async def inner(scope, receive, send):
+        if user is not None:
+            scope["user"] = user  # what FastMCP's AuthenticationMiddleware sets
+        if fail:
+            raise RuntimeError("boom")
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"ok"})
+
+    return ConnectorSigninRecorder(inner, connector="openai")
+
+
+def signed_in(email):
+    from fastmcp.server.auth import AccessToken
+    from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
+
+    return AuthenticatedUser(AccessToken(token="t", client_id="c", scopes=[],
+                                         claims={"sub": "user_1", "email": email}))
+
+
+async def post(app):
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://t") as http:
+        return await http.post("/")
+
+
+def seen_events(store):
+    return [e for e in store.recent_events(limit=50) if e["event"] == "connector_account_seen"]
+
+
+@pytest.mark.asyncio
+async def test_recorder_notes_the_connector_once_per_account(isolate_usage_event_store):
+    app = recorder_app(user=signed_in("someone@example.com"))
+    first, second = await post(app), await post(app)
+
+    assert first.status_code == second.status_code == 200 and first.text == "ok"
+    events = seen_events(isolate_usage_event_store)
+    assert len(events) == 1
+    assert events[0]["surface"] == "openai_mcp"
+    assert events[0]["metadata"] == {"grant_hash": grant_hash_for("someone@example.com")}
+
+
+@pytest.mark.asyncio
+async def test_recorder_never_changes_the_response(isolate_usage_event_store):
+    assert (await post(recorder_app())).status_code == 200  # no sign-in
+    assert (await post(recorder_app(user=object()))).status_code == 200  # no token: ignored
+    with pytest.raises(RuntimeError):  # the app's own errors pass through untouched
+        await post(recorder_app(user=signed_in("someone@example.com"), fail=True))
+    assert seen_events(isolate_usage_event_store) == []

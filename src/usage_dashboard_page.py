@@ -266,6 +266,14 @@ _PAGE = r"""<!doctype html>
     <div class="table-wrap row-gap"><table id="signin-days"></table></div>
   </section>
 
+  <section class="card" aria-labelledby="h-signups">
+    <h2 id="h-signups">Sign-ups by source</h2>
+    <p class="sub" id="signup-sub">Clerk sign-ups by the connector the account first signed in on; no match counts as unknown. Landing visits are not joined to accounts.</p>
+    <div class="table-wrap"><table id="signup-table"></table></div>
+    <div class="table-wrap row-gap"><table id="signup-days"></table></div>
+    <div class="table-wrap row-gap"><table id="signup-landing"></table></div>
+  </section>
+
   <section class="card" aria-labelledby="h-tickers">
     <h2 id="h-tickers">Tickers called</h2>
     <p class="sub" id="ticker-sub">Live-data requests per ticker, excluding monitors, with monitor volume in gray.</p>
@@ -773,6 +781,18 @@ _PAGE = r"""<!doctype html>
         .map((d) => [d.date, d.connector, ...f.steps.map((s) => fmtInt(d[s]))]));
   }
 
+  function renderSignups(data) {
+    const s = data.signup_sources;
+    if (!s) return;
+    $("signup-sub").textContent = `${fmtInt(s.total)} sign-ups; ${fmtPct(s.attributed_rate)} matched to a connector. Landing visits are not joined to accounts.`;
+    table($("signup-table"), [{ label: "Source" }, { label: "Sign-ups", num: true }, { label: "Share", num: true }],
+      s.sources.map((c) => [c.label, fmtInt(s.totals[c.id]), s.total ? fmtPct(s.totals[c.id] / s.total) : "–"]));
+    table($("signup-days"), [{ label: "Day" }, ...s.sources.map((c) => ({ label: c.label, num: true }))],
+      s.by_day.slice(-14).reverse().map((d) => [d.date, ...s.sources.map((c) => fmtInt(d[c.id]))]));
+    table($("signup-landing"), [{ label: "Landing page" }, { label: "Source (utm or referrer)" }, { label: "Visits", num: true }],
+      s.landing.map((r) => [el("span", { class: "ua" }, r.page), r.source, fmtInt(r.visits)]));
+  }
+
   function renderPlan(data) {
     const node = clear($("plan"));
     for (const horizon of ["Now", "Next", "Later"]) {
@@ -796,7 +816,7 @@ _PAGE = r"""<!doctype html>
   function render(data) {
     const generated = new Date(data.generated_at);
     $("status-line").textContent = `Last ${data.window_days} days · updated ${generated.toLocaleString()} · test traffic excluded`;
-    renderKpis(data); renderRetention(data); renderIssues(data); renderActivity(data); renderAvenues(data); renderSignin(data); renderTickers(data);
+    renderKpis(data); renderRetention(data); renderIssues(data); renderActivity(data); renderAvenues(data); renderSignin(data); renderSignups(data); renderTickers(data);
     renderUsers(data); renderSearch(data); renderPaid(data); renderHealth(data); renderPlan(data);
     renderUserAgents(data); renderDefs(data);
   }
