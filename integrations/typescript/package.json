@@ -1,17 +1,63 @@
 {
-  "name": "blocksize-agent-framework-examples",
-  "private": true,
-  "type": "module",
-  "scripts": {
-    "typecheck": "tsc --noEmit"
+  "name": "blocksize-agent-tools",
+  "version": "0.1.0",
+  "description": "Blocksize live market data tools for Vercel AI SDK, GOAT and Solana Agent Kit agents, with x402 pay-per-call.",
+  "license": "MIT",
+  "homepage": "https://mcp.blocksize.info",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jf-cmyk/agentic-payments.git",
+    "directory": "integrations/typescript"
   },
-  "dependencies": {
+  "keywords": ["blocksize", "market-data", "x402", "ai-agents", "vercel-ai-sdk", "goat", "solana-agent-kit"],
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/typescript/blocksize.d.ts",
+      "default": "./dist/typescript/blocksize.js"
+    },
+    "./vercel-ai-sdk": {
+      "types": "./dist/vercel-ai-sdk/blocksize-tool.d.ts",
+      "default": "./dist/vercel-ai-sdk/blocksize-tool.js"
+    },
+    "./goat": {
+      "types": "./dist/goat/blocksize.plugin.d.ts",
+      "default": "./dist/goat/blocksize.plugin.js"
+    },
+    "./solana-agent-kit": {
+      "types": "./dist/solana-agent-kit/blocksize-tools.d.ts",
+      "default": "./dist/solana-agent-kit/blocksize-tools.js"
+    }
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p .",
+    "typecheck": "tsc --noEmit",
+    "prepack": "npm run build"
+  },
+  "peerDependencies": {
+    "@goat-sdk/core": "^0.5.0",
+    "ai": "^7.0.0",
+    "solana-agent-kit": "^2.0.10",
+    "zod": "^3.25.76"
+  },
+  "peerDependenciesMeta": {
+    "@goat-sdk/core": { "optional": true },
+    "ai": { "optional": true },
+    "solana-agent-kit": { "optional": true },
+    "zod": { "optional": true }
+  },
+  "devDependencies": {
     "@goat-sdk/core": "0.5.0",
     "ai": "7.0.37",
     "solana-agent-kit": "2.0.10",
+    "typescript": "5.8.3",
     "zod": "3.25.76"
-  },
-  "devDependencies": {
-    "typescript": "5.8.3"
   }
 }

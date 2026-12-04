@@ -1,35 +1,13 @@
-"""OpenAI Agents SDK function tools for Blocksize production data."""
+"""OpenAI Agents SDK function tools for Blocksize production data.
+
+Outside this repository: ``pip install "blocksize-agent-tools[openai-agents]"`` and import
+``build_blocksize_tools`` from ``blocksize_agent_tools.openai_agents``.
+"""
 
 from __future__ import annotations
 
-import os
-
-from agents import function_tool
-
-from integrations.python import BlocksizeHTTPClient
+from integrations.python.blocksize_agent_tools.openai_agents import build_blocksize_tools
 
 
-client = BlocksizeHTTPClient(os.environ.get("BLOCKSIZE_AGENT_ID", "openai-agents-blocksize"))
-
-
-@function_tool
-def blocksize_vwap(pair: str) -> dict:
-    """Get a live Blocksize VWAP with its source timestamp and citation metadata.
-
-    Args:
-        pair: Instrument such as BTC-USD.
-    """
-    return client.get_vwap(pair)
-
-
-@function_tool
-def blocksize_bid_ask(pair: str) -> dict:
-    """Get a live Blocksize bid/ask for a supported crypto or equity instrument.
-
-    Args:
-        pair: Instrument such as ETH-USD or AAPL.
-    """
-    return client.get_bid_ask(pair)
-
-
-BLOCKSIZE_TOOLS = [blocksize_vwap, blocksize_bid_ask]
+BLOCKSIZE_TOOLS = build_blocksize_tools()
+blocksize_vwap, blocksize_bid_ask = BLOCKSIZE_TOOLS
