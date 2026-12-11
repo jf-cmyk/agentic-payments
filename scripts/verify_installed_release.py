@@ -437,6 +437,8 @@ with TestClient(app, base_url="https://mcp.blocksize.info") as client:
     for name, url in health["links"].items():
         if name in protocol_links:
             continue
+        if name in live_data_links and url is None:
+            continue  # the anonymous showcase is off by default
         response = client.get(path_for(url), follow_redirects=False)
         if name in live_data_links:
             assert response.status_code in {200, 502, 503}, (name, url, response.status_code)

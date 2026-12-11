@@ -153,8 +153,9 @@ public_mcp = FastMCP(
         "It never starts blockchain payments, stores credentials, or fetches paid "
         "live prices directly; agents use the returned HTTPS URLs with the "
         "x402-protected HTTP API when they are ready to purchase live data. "
-        "Call get_live_sample first for one real, free BTC price with provenance. "
-        "Then use search_pairs (for example 'gold' or 'BTC') to find an instrument, "
+        "Live data is free only for signed-in users of the Blocksize connector; "
+        "without sign-in it is paid per call. "
+        "Use search_pairs (for example 'gold' or 'BTC') to find an instrument, "
         "then get_market_data_endpoint for its exact paid URL and price. For live "
         "prices inside Claude or Cursor without a wallet, use the signed-in Blocksize "
         "connector: https://mcp.blocksize.info/claude-connector"
@@ -255,14 +256,14 @@ def _with_next_step_json(payload: str) -> str:
 
 @public_mcp.tool(
     name="get_live_sample",
-    title="Free Live Price Sample",
+    title="Live Price Sample",
     description=(
-        "Return one real, free live price (multi-venue VWAP, bid/ask spread, freshness "
-        "and a recomputable provenance digest) for an allowlisted symbol such as BTCUSD, "
-        "so you can check Blocksize data quality before signing in or paying. Read-only; "
-        "no account, wallet, or payment."
+        "Explain how to get a live price sample (multi-venue VWAP, bid/ask spread, "
+        "freshness and a recomputable provenance digest): free after signing in through "
+        "the Blocksize connector, or paid per call without an account. Returns the "
+        "sample itself only where this server has the open showcase enabled. Read-only."
     ),
-    annotations=read_only_annotations("Free Live Price Sample"),
+    annotations=read_only_annotations("Live Price Sample"),
 )
 async def public_get_live_sample(symbol: str | None = None) -> str:
     """Serve the free live showcase on the public MCP surface."""

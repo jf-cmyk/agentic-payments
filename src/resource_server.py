@@ -8129,7 +8129,6 @@ async def raw_market_data_sample(
         "limitations": [
             "All numeric values are synthetic and intentionally not live.",
             "Use the paid endpoint for current market data and preserve its source timestamp.",
-            "For one real, free, attributed price see free_live_showcase.",
         ],
     }
 
@@ -8159,10 +8158,12 @@ async def _live_showcase_payload(
             status_code=404,
             detail=ErrorResponse(
                 error_code="SHOWCASE_DISABLED",
-                message="The free live showcase is not enabled on this deployment.",
+                message="Free live data requires sign-in; without an account it is paid per call.",
                 details=(
-                    "Use /v1/samples/market-data for the response shape or the "
-                    "paid endpoints for live data."
+                    f"Free: add the signed-in connector {PUBLIC_BASE_URL}/claude-connector "
+                    "and use its monthly allowance. Paid, no account: call "
+                    f"{PUBLIC_BASE_URL}/v1/vwap/BTCUSD and pay the 402 challenge it returns. "
+                    "/v1/samples/market-data shows the response shape without live values."
                 ),
             ).model_dump(),
         )

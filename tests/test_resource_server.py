@@ -7997,6 +7997,13 @@ def _showcase_mock_client() -> AsyncMock:
     return mock_client
 
 
+@pytest.fixture
+def showcase_on(monkeypatch):
+    """Opt in to the anonymous free showcase, which is off by default."""
+    monkeypatch.setattr(settings.server, "showcase_live_enabled", True)
+
+
+@pytest.mark.usefixtures("showcase_on")
 def test_live_showcase_returns_free_real_price_with_recomputable_digest(
     observability_store, test_client
 ):
@@ -8051,6 +8058,7 @@ def test_live_showcase_returns_free_real_price_with_recomputable_digest(
     assert stats["overview"]["paid_calls"] == 0
 
 
+@pytest.mark.usefixtures("showcase_on")
 def test_live_showcase_only_serves_allowlisted_symbols(test_client):
     mock_client = _showcase_mock_client()
     app.state.blocksize = mock_client
@@ -8064,15 +8072,25 @@ def test_live_showcase_only_serves_allowlisted_symbols(test_client):
     assert mock_client.get_vwap_latest.await_count == 0
 
 
-def test_live_showcase_can_be_switched_off(test_client, monkeypatch):
-    monkeypatch.setattr(settings.server, "showcase_live_enabled", False)
+def test_free_live_data_needs_sign_in_or_payment_by_default(test_client):
     mock_client = _showcase_mock_client()
     app.state.blocksize = mock_client
 
     response = test_client.get("/v1/samples/live-showcase")
 
     assert response.status_code == 404
-    assert response.json()["detail"]["error_code"] == "SHOWCASE_DISABLED"
+    detail = response.json()["detail"]
+    assert detail["error_code"] == "SHOWCASE_DISABLED"
+    assert "requires sign-in" in detail["message"]
+    assert "/claude-connector" in detail["details"]
+    assert "402 challenge" in detail["details"]
+
+    tool, _ = _public_mcp_call(test_client, "get_live_sample", {})
+    assert tool["status"] == "unavailable"
+    assert tool["error"]["error_code"] == "SHOWCASE_DISABLED"
+    assert "/claude-connector" in tool["next_step"]["free_live_data"]
+    assert "free_live_sample" not in tool["next_step"]
+
     assert mock_client.get_vwap_latest.await_count == 0
     sample = test_client.get(
         "/v1/samples/market-data?service=vwap&symbol=BTCUSD"
@@ -8080,6 +8098,7 @@ def test_live_showcase_can_be_switched_off(test_client, monkeypatch):
     assert sample["free_live_showcase"] is None
 
 
+@pytest.mark.usefixtures("showcase_on")
 def test_live_showcase_survives_missing_bidask(test_client):
     mock_client = _showcase_mock_client()
     mock_client.get_bidask_snapshot = AsyncMock(
@@ -8114,6 +8133,7 @@ def _public_mcp_call(test_client, name, arguments):
     return _json.loads(result["content"][0]["text"]), result
 
 
+@pytest.mark.usefixtures("showcase_on")
 def test_public_mcp_live_sample_serves_the_showcase(observability_store, test_client):
     mock_client = _showcase_mock_client()
     app.state.blocksize = mock_client
@@ -8142,7 +8162,7 @@ def test_public_mcp_live_sample_serves_the_showcase(observability_store, test_cl
 def test_public_mcp_discovery_results_point_to_free_live_data(test_client):
     search, _ = _public_mcp_call(test_client, "search", {"query": "pricing"})
     assert search["results"]
-    assert "get_live_sample" in search["next_step"]["free_live_sample"]
+    assert "free_live_sample" not in search["next_step"], "no anonymous free data"
     assert "/claude-connector" in search["next_step"]["free_live_data"]
 
     fetched, _ = _public_mcp_call(test_client, "fetch", {"id": "doc:pricing"})

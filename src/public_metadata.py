@@ -1920,7 +1920,7 @@ def build_llms_txt() -> str:
         "2. Check `/v1/cache/status` for stream-backed 24h VWAP and state-cache readiness.\n"
         "3. Use `/v1/capabilities/check` before optional state or VWAP-window products.\n"
         "4. Build the exact paid endpoint with `get_market_data_endpoint` or the OpenAPI schema.\n"
-        "5. Preview the non-live response contract through `/v1/samples/market-data`, or call `/v1/samples/live-showcase` for one free, real, attributed BTCUSD VWAP and bid/ask with a recomputable provenance digest, when the buyer needs proof of value before paying.\n"
+        "5. Preview the non-live response contract through `/v1/samples/market-data`.\n"
         "6. Fetch live data through signed x402 for direct public HTTP, or use the free "
         "starter allowance only as an eligible authenticated connector user "
         f"({FREE_TIER_OFFER_LINE}). Start a subscription trial at `/go/free-trial`, "

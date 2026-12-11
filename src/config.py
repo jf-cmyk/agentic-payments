@@ -432,10 +432,10 @@ class ServerSettings(BaseSettings):
         240, alias="DISCOVERY_RATE_LIMIT_MCP_PER_MINUTE"
     )
     discovery_rate_limit_mcp_per_day: int = Field(5000, alias="DISCOVERY_RATE_LIMIT_MCP_PER_DAY")
-    # Free live showcase: one real, attributed price an agent can inspect before
-    # paying. Bounded to an allowlist and served from a short cache so it can
-    # never become a free production feed.
-    showcase_live_enabled: bool = Field(True, alias="SHOWCASE_LIVE_ENABLED")
+    # Free live showcase: one real, attributed price without an account. Off by
+    # default: free live data needs a signed-in connector user, everyone else
+    # pays per call. When on it is bounded to an allowlist and a short cache.
+    showcase_live_enabled: bool = Field(False, alias="SHOWCASE_LIVE_ENABLED")
     showcase_live_symbols: str = Field("BTCUSD", alias="SHOWCASE_LIVE_SYMBOLS")
     showcase_live_cache_seconds: int = Field(5, alias="SHOWCASE_LIVE_CACHE_SECONDS")
     # Audit-derived VWAP coverage gate (see src/vwap_coverage.py). Removes catalog
