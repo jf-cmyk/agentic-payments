@@ -252,6 +252,7 @@ from src.security_config import (
     security_configuration_status,
     trusted_identity_configuration_status,
 )
+from src import mpp_payments
 from src.payment_security import (
     FacilitatorAdapter,
     ParsedPayment,
@@ -1624,6 +1625,8 @@ async def lifespan(app: FastAPI):
                     async with OPENAI_MCP_HTTP_APP.lifespan(OPENAI_MCP_HTTP_APP):
                         yield
     finally:
+        with suppress(Exception):
+            await mpp_payments.close()
         digest_task = getattr(app.state, "signup_digest_task", None)
         if digest_task is not None:
             digest_task.cancel()
@@ -1707,6 +1710,8 @@ app.add_middleware(
         "PAYMENT-REQUIRED",
         "PAYMENT-RESPONSE",
         "X-PAYMENT-RESPONSE",
+        "WWW-Authenticate",
+        "Payment-Receipt",
         "X-Blocksize-Provider",
         "X-Blocksize-Citation",
         "X-Blocksize-Activation",
@@ -1725,6 +1730,7 @@ app.include_router(search_discovery_router, include_in_schema=False)
 
 X402_EXPOSE_HEADERS = (
     "PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-PAYMENT-RESPONSE, "
+    "WWW-Authenticate, Payment-Receipt, "
     "X-Blocksize-Provider, X-Blocksize-Citation, X-Blocksize-Activation, "
     "X-Blocksize-Credits-Remaining, X-Blocksize-Credits-Refunded, "
     "X-Blocksize-Delivery-Status, X-Blocksize-Retry-Safe"
@@ -3770,6 +3776,12 @@ def _payment_failure_code(reason: str) -> str:
 
 
 PAYMENT_FAILURE_DIAGNOSIS = {
+    "MPP_CREDENTIAL_INVALID": (
+        "The Machine Payments Protocol credential was not accepted; `details` carries the "
+        "reason. A credential pays only the challenge it echoes: same method, URL, query, "
+        "body and price, before the challenge expires. Pay the fresh WWW-Authenticate "
+        "challenge on this response with a Tempo pull (signed transaction) credential."
+    ),
     "PAYMENT_REQUIREMENT_MISMATCH": (
         "The signed `accepted` block must be exactly one of the `accepts` entries in the "
         "challenge you received, including `extra` (name, version, resource) and "
@@ -5902,6 +5914,148 @@ async def _verify_payment(
         return {"valid": False, "reason": "Native RPC verification unavailable"}
 
 
+MPP_HANDOFF = {
+    "protocol": "Machine Payments Protocol",
+    "method": "tempo",
+    "intent": "charge",
+    "challenge_header": mpp_payments.CHALLENGE_HEADER,
+    "credential_header": f"{mpp_payments.CREDENTIAL_HEADER}: Payment <credential>",
+    "receipt_header": mpp_payments.RECEIPT_HEADER,
+    "steps": [
+        "Pay the WWW-Authenticate challenge with an MPP client (Tempo pull credential).",
+        "Retry the same method, URL and body with the credential.",
+        "The transaction is broadcast only after the data is ready; nothing is "
+        "charged for a failed request.",
+    ],
+    "docs": "https://mpp.dev",
+}
+
+
+async def _mpp_challenge_headers(request: Request, price: Decimal) -> dict[str, str]:
+    """The MPP challenge for this request, or nothing when the rail is off or failing."""
+    if not mpp_payments.enabled():
+        return {}
+    try:
+        return {
+            mpp_payments.CHALLENGE_HEADER: await mpp_payments.challenge(
+                method=request.method,
+                url=_public_request_url(request),
+                body=await request.body(),
+                price=price,
+            )
+        }
+    except Exception:
+        # The x402 challenge on the same response still lets the caller pay.
+        logger.exception("MPP challenge could not be issued")
+        return {}
+
+
+async def _verify_mpp_payment(
+    credential: str,
+    price: Decimal,
+    credit_manager: CreditManager | None,
+    *,
+    purpose: str,
+    request_method: str,
+    resource_url: str,
+    request_body: bytes,
+    attempt_id: str,
+    replay_only: bool = False,
+) -> dict[str, Any]:
+    """Validate an MPP credential without moving money and reserve it for delivery."""
+    network = settings.mpp.network
+    try:
+        payment_id = mpp_payments.payment_id(credential)
+    except Exception:
+        return {"valid": False, "reason": "MPP credential is malformed"}
+    request_binding = hashlib.sha256(
+        f"{request_method} {resource_url}".encode() + b"\0" + request_body
+    ).hexdigest()
+    if credit_manager is not None:
+        replay = credit_manager.finalized_payment_response(
+            payment_id=payment_id,
+            request_binding=request_binding,
+            max_age_seconds=settings.server.x402_payment_replay_ttl_seconds,
+        )
+        if replay is not None:
+            return {
+                "valid": True,
+                "replay": True,
+                "mode": "replay",
+                "network": network,
+                "payment_id": payment_id,
+                "reservation_id": None,
+                "request_binding": request_binding,
+                "attempt_id": attempt_id,
+                "cached_response": replay,
+            }
+    if replay_only:
+        return {"valid": False, "reason": "economic_writes_locked"}
+    call = {
+        "method": request_method,
+        "url": resource_url,
+        "body": request_body,
+        "price": price,
+    }
+    try:
+        payer = await mpp_payments.validate(credential, **call)
+    except mpp_payments.InternalPaymentError:
+        return {"valid": False, "reason": "mpp_verification_unavailable"}
+    except mpp_payments.PaymentError as exc:
+        return {"valid": False, "reason": str(exc)}
+    reserved = _reserve_payment_use(
+        payment_id,
+        network,
+        {
+            "amount": str(int(price * 1_000_000)),
+            "payTo": settings.mpp.tempo_recipient,
+        },
+        credit_manager,
+        purpose,
+        request_binding,
+        attempt_id,
+    )
+    if not reserved["valid"]:
+        return reserved
+    return {
+        **reserved,
+        "valid": True,
+        "mode": "mpp",
+        "network": network,
+        "payer": payer,
+        "_mpp_call": call,
+    }
+
+
+async def _settle_mpp_payment(credential: str, context: dict[str, Any]) -> dict[str, Any]:
+    """Broadcast the payer's Tempo transaction after the response is ready.
+
+    Only a rejection the SDK raises before broadcasting is a definite failure;
+    anything else may have landed and is reported as an unknown outcome.
+    """
+    call = context.get("_mpp_call")
+    if not isinstance(call, dict):
+        return {"success": False, "errorReason": "missing_settlement_context"}
+    try:
+        receipt = await mpp_payments.settle(credential, **call)
+    except mpp_payments.InternalPaymentError:
+        return {
+            "success": False,
+            "errorReason": "mpp_settlement_outcome_unknown",
+            "outcomeUnknown": True,
+        }
+    except mpp_payments.PaymentError as exc:
+        return {"success": False, "errorReason": f"mpp_settlement_rejected: {exc}"}
+    return {
+        "success": True,
+        "transaction": receipt.reference,
+        "network": str(context.get("network") or ""),
+        "amount": str(int(call["price"] * 1_000_000)),
+        "payer": str(context.get("payer") or ""),
+        "mppReceipt": receipt.to_payment_receipt(),
+    }
+
+
 async def _settle_payment(
     payment_payload: str,
     payment_requirements: list[dict],
@@ -5909,6 +6063,8 @@ async def _settle_payment(
 ) -> dict:
     """Settle an official authorization or attest an already-final native proof."""
     context = verification or {}
+    if context.get("mode") == "mpp":
+        return await _settle_mpp_payment(payment_payload, context)
     if context.get("mode") == "facilitator":
         facilitator = context.get("_facilitator")
         parsed = context.get("_parsed_payment")
@@ -5977,6 +6133,8 @@ def _cached_payment_response(cached: dict[str, Any]) -> Response:
         ).decode()
         response.headers["PAYMENT-RESPONSE"] = settlement_b64
         response.headers["X-PAYMENT-RESPONSE"] = settlement_b64
+        if settlement.get("mppReceipt"):
+            response.headers[mpp_payments.RECEIPT_HEADER] = str(settlement["mppReceipt"])
     response.headers["X-Payment-Replayed"] = "true"
     response.headers.setdefault("Cache-Control", "no-store")
     return response
@@ -6337,8 +6495,22 @@ async def x402_payment_middleware(request: Request, call_next):
         request.headers.get("PAYMENT-SIGNATURE")
         or request.headers.get("X-PAYMENT")
     )
+    # An MPP credential (Authorization: Payment ...) takes the same verify,
+    # deliver, settle path below; x402 wins when a request carries both.
+    mpp_credential = (
+        mpp_payments.credential_from_headers(request.headers)
+        if not payment_header and mpp_payments.enabled()
+        else None
+    )
+    payment_header = payment_header or mpp_credential
+    # shortcut: MPP deliveries stay in the "x402" payment_mode bucket every
+    # dashboard counts as paid; network tempo:* and payment_protocol tell them
+    # apart. Split the mode when a dashboard needs its own MPP row.
+    rail_metadata = {"payment_protocol": "mpp"} if mpp_credential else {}
+    proof_name = "Authorization: Payment credential" if mpp_credential else "PAYMENT-SIGNATURE"
 
     if not payment_header:
+        mpp_challenge = await _mpp_challenge_headers(request, price)
         payment_required = _x402_payment_required(request, payment_reqs)
         requirements_b64 = _encode_payment_required(payment_required)
         landing = await _x402_landing_fields(request, price)
@@ -6396,6 +6568,12 @@ async def x402_payment_middleware(request: Request, call_next):
                         f"This endpoint requires a payment of ${price} USDC. "
                         f"Send a signed x402 v2 payment in the PAYMENT-SIGNATURE header. "
                         f"Accepted networks: {accepted_network_names}."
+                        + (
+                            " Machine Payments Protocol clients can pay the "
+                            "WWW-Authenticate challenge (Tempo) instead."
+                            if mpp_challenge
+                            else ""
+                        )
                     ),
                     "price_usdc": str(price),
                     **landing,
@@ -6432,9 +6610,11 @@ async def x402_payment_middleware(request: Request, call_next):
                         payment_required,
                     ),
                     "legacy_requirements": payment_reqs,
+                    **({"mpp": MPP_HANDOFF} if mpp_challenge else {}),
                 },
                 headers={
                     "PAYMENT-REQUIRED": requirements_b64,
+                    **mpp_challenge,
                 },
             ),
         )
@@ -6459,16 +6639,22 @@ async def x402_payment_middleware(request: Request, call_next):
         metadata={"proof_hash": fingerprint(payment_header), "attempt_id": attempt_id},
     )
     try:
-        verification = await _verify_payment(
-            payment_header,
-            payment_reqs,
-            request.app.state.credits,
-            purpose=f"{request.method} {path}",
-            request_method=request.method,
-            resource_url=resource_url,
-            request_body=request_body,
-            attempt_id=attempt_id,
-            replay_only=bridge_locked,
+        verify_context = {
+            "purpose": f"{request.method} {path}",
+            "request_method": request.method,
+            "resource_url": resource_url,
+            "request_body": request_body,
+            "attempt_id": attempt_id,
+            "replay_only": bridge_locked,
+        }
+        verification = await (
+            _verify_mpp_payment(
+                mpp_credential, price, request.app.state.credits, **verify_context
+            )
+            if mpp_credential
+            else _verify_payment(
+                payment_header, payment_reqs, request.app.state.credits, **verify_context
+            )
         )
         if not verification.get("valid", False):
             reason = str(verification.get("reason", "unknown"))
@@ -6507,6 +6693,7 @@ async def x402_payment_middleware(request: Request, call_next):
                 )
             unavailable = reason in {
                 "facilitator_unavailable",
+                "mpp_verification_unavailable",
                 "x402_sdk_unavailable",
                 "Payment facilitator is not configured safely",
                 "Payment ledger is unavailable",
@@ -6524,7 +6711,7 @@ async def x402_payment_middleware(request: Request, call_next):
                             "retry_after_seconds": 30,
                             "retry": (
                                 "Nothing was reserved or settled. Resend the identical "
-                                "request with the same PAYMENT-SIGNATURE after the delay; "
+                                f"request with the same {proof_name} after the delay; "
                                 "fetch a fresh challenge only if the signature has expired."
                             ),
                         },
@@ -6536,24 +6723,28 @@ async def x402_payment_middleware(request: Request, call_next):
             # without guessing, resubmitting a transaction hash, or changing inputs.
             retry_required = _x402_payment_required(request, payment_reqs)
             retry_landing = await _x402_landing_fields(request, price)
+            failure_code = (
+                "MPP_CREDENTIAL_INVALID" if mpp_credential else _payment_failure_code(reason)
+            )
             return _apply_x402_cors_headers(
                 request,
                 JSONResponse(
                     status_code=402,
                     headers={
                         "PAYMENT-REQUIRED": _encode_payment_required(retry_required),
+                        **await _mpp_challenge_headers(request, price),
                     },
                     content={
                         **retry_required,
                         **retry_landing,
                         "error": "Payment Invalid",
-                        "error_code": _payment_failure_code(reason),
+                        "error_code": failure_code,
                         "message": (
                             "Payment verification failed. Fetch and sign this fresh "
                             "challenge, then retry the identical request."
                         ),
                         "details": reason,
-                        "diagnosis": _payment_failure_diagnosis(_payment_failure_code(reason)),
+                        "diagnosis": _payment_failure_diagnosis(failure_code),
                         "parse_errors": list(verification.get("parse_errors") or []),
                         "price_usdc": str(price),
                         "purchase_handoff": _x402_purchase_handoff(
@@ -6675,6 +6866,7 @@ async def x402_payment_middleware(request: Request, call_next):
                 "attempt_id": attempt_id,
                 "payment_id": payment_id or None,
                 "payment_state": "released",
+                **rail_metadata,
             },
         )
         return response
@@ -6808,7 +7000,7 @@ async def x402_payment_middleware(request: Request, call_next):
                         "message": "The remote settlement outcome is unknown; this proof is quarantined from automatic retry pending reconciliation.",
                         "retry_after_seconds": 60,
                         "retry": (
-                            "Do not resend this PAYMENT-SIGNATURE. After the delay, fetch a "
+                            f"Do not resend this {proof_name}. After the delay, fetch a "
                             "fresh challenge and sign a new payment if the data is still needed."
                         ),
                     },
@@ -6892,6 +7084,7 @@ async def x402_payment_middleware(request: Request, call_next):
             "payment_id": payment_id,
             "payment_state": "settled",
             "transaction_hash": settlement_tx_hash,
+            **rail_metadata,
         },
     )
 
@@ -6957,6 +7150,7 @@ async def x402_payment_middleware(request: Request, call_next):
             "attempt_id": attempt_id,
             "payment_id": payment_id or None,
             "payment_state": "finalized",
+            **rail_metadata,
         },
     )
     if first_activation:
@@ -6966,6 +7160,8 @@ async def x402_payment_middleware(request: Request, call_next):
     ).decode()
     response.headers["PAYMENT-RESPONSE"] = settlement_b64
     response.headers["X-PAYMENT-RESPONSE"] = settlement_b64
+    if settlement.get("mppReceipt"):
+        response.headers[mpp_payments.RECEIPT_HEADER] = str(settlement["mppReceipt"])
     logger.info("Payment settled and finalized: %s USDC for %s", price, path)
 
     return response
@@ -15343,6 +15539,13 @@ def _readiness_report() -> dict[str, Any]:
             ),
             "operational_rails": len(operational_payment_requirements),
             "rails": payment_rails,
+            # Additive MPP rail: never gates readiness, shown so its rollout can be checked.
+            "mpp": {
+                "enabled": settings.mpp.payments_enabled,
+                "operational": settings.mpp.operational,
+                "network": settings.mpp.network,
+                "blockers": settings.mpp.blockers(),
+            },
         },
         "observability_store": observability_store,
         "state_store_isolation": state_store_isolation,

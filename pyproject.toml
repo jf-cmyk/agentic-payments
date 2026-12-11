@@ -30,6 +30,9 @@ dependencies = [
     # the signed-payload schema and auth implementation reproducible.
     "x402[fastapi]==2.8.0",
     "cdp-sdk==1.47.1",
+    # Machine Payments Protocol (Tempo charge) beside x402. Exact pin: the SDK
+    # is pre-1.0 and ships several releases a week.
+    "pympp[tempo,sqlite]==0.31.0",
     # Exact advisory-fixed versions for transitive packages in the production
     # payment/runtime graph (audited 2026-08-21).
     "cryptography==50.0.0",

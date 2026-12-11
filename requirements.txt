@@ -13,6 +13,8 @@ aiohttp-retry==2.9.1
     # via cdp-sdk
 aiosignal==1.4.0
     # via aiohttp
+aiosqlite==0.22.1
+    # via pympp
 annotated-doc==0.0.4
     # via
     #   fastapi
@@ -32,6 +34,8 @@ attrs==26.1.0
     #   aiohttp
     #   cyclopts
     #   jsonschema
+    #   pympp
+    #   pytempo
     #   referencing
 authlib==1.9.1
     # via fastmcp-slim
@@ -101,12 +105,17 @@ email-validator==2.3.0
 eth-abi==5.2.0
     # via
     #   eth-account
+    #   pympp
     #   web3
 eth-account==0.13.7
-    # via web3
+    # via
+    #   pympp
+    #   pytempo
+    #   web3
 eth-hash==0.8.0
     # via
     #   eth-utils
+    #   pympp
     #   web3
 eth-keyfile==0.8.1
     # via eth-account
@@ -129,6 +138,7 @@ eth-utils==6.0.0
     #   eth-keyfile
     #   eth-keys
     #   eth-rlp
+    #   pytempo
     #   rlp
     #   web3
 exceptiongroup==1.3.1
@@ -175,6 +185,7 @@ httpx==0.28.1
     #   fastapi-cloud-cli
     #   fastmcp-slim
     #   mcp
+    #   pympp
     #   solana
 httpx-sse==0.4.3
     # via mcp
@@ -249,9 +260,10 @@ pathable==0.5.0
     # via jsonschema-path
 platformdirs==4.9.6
     # via fastmcp-slim
-propcache==0.5.2
+propcache==0.5.4
     # via
     #   aiohttp
+    #   pympp
     #   yarl
 py-key-value-aio==0.4.4
     # via fastmcp-slim
@@ -261,6 +273,7 @@ pycryptodome==3.23.0
     # via
     #   eth-hash
     #   eth-keyfile
+    #   pytempo
 pydantic==2.13.3
     # via
     #   blocksize-mcp-x402
@@ -274,6 +287,7 @@ pydantic==2.13.3
     #   openapi-pydantic
     #   pydantic-extra-types
     #   pydantic-settings
+    #   pympp
     #   web3
     #   x402
 pydantic-core==2.46.3
@@ -293,8 +307,12 @@ pyjwt==2.15.0
     #   blocksize-mcp-x402
     #   cdp-sdk
     #   mcp
+pympp==0.31.0
+    # via blocksize-mcp-x402
 pyperclip==1.11.0
     # via fastmcp-slim
+pytempo==0.7.0
+    # via pympp
 python-dateutil==2.9.0.post0
     # via cdp-sdk
 python-dotenv==1.2.2
@@ -331,6 +349,8 @@ regex==2026.7.19
     # via parsimonious
 requests==2.34.2
     # via web3
+rfc8785==0.1.4
+    # via pympp
 rich==15.0.0
     # via
     #   cyclopts
@@ -350,6 +370,8 @@ rlp==4.1.0
     # via
     #   eth-account
     #   eth-rlp
+    #   pympp
+    #   pytempo
 rpds-py==0.30.0
     # via
     #   jsonschema
@@ -424,6 +446,7 @@ urllib3==2.8.0
     # via
     #   blocksize-mcp-x402
     #   cdp-sdk
+    #   pympp
     #   requests
     #   sentry-sdk
     #   types-requests
@@ -442,7 +465,9 @@ watchfiles==1.1.1
     #   fastmcp-slim
     #   uvicorn
 web3==7.16.0
-    # via cdp-sdk
+    # via
+    #   cdp-sdk
+    #   pytempo
 websockets==15.0.1
     # via
     #   blocksize-mcp-x402
@@ -453,6 +478,8 @@ websockets==15.0.1
 x402==2.8.0
     # via blocksize-mcp-x402
 yarl==1.25.1
-    # via aiohttp
+    # via
+    #   aiohttp
+    #   pympp
 zipp==3.23.1 ; python_full_version < '3.12'
     # via importlib-metadata
