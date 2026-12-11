@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from src import public_mcp_server
+from src.config import settings
 from src.mcp_server import (
     get_vwap, get_bid_ask,
     get_fx_rate, get_metal_price,
@@ -338,7 +339,11 @@ class TestPublicRemoteDiscoveryTools:
         assert public_mcp_server._free_tier_claim() is None
 
     @pytest.mark.asyncio
-    async def test_market_data_endpoint_builder_returns_x402_url(self):
+    async def test_market_data_endpoint_builder_returns_x402_url(self, monkeypatch):
+        assert json.loads(await public_get_market_data_endpoint("bidask", "AAPL"))[
+            "free_live_showcase"
+        ] is None, "no anonymous free live data by default"
+        monkeypatch.setattr(settings.server, "showcase_live_enabled", True)
         result = await public_get_market_data_endpoint("bidask", "AAPL")
         parsed = json.loads(result)
 

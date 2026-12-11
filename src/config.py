@@ -281,6 +281,48 @@ class X402Settings(BaseSettings):
         return ""
 
 
+class MPPSettings(BaseSettings):
+    """Machine Payments Protocol rail (Tempo stablecoin charge) beside x402.
+
+    Off until both the challenge secret and a Tempo recipient are configured.
+    """
+
+    model_config = SettingsConfigDict(extra="ignore")
+
+    payments_enabled: bool = Field(True, alias="MPP_PAYMENTS_ENABLED")
+    # HMAC secret binding challenges to this server; never a wallet key.
+    secret_key: str = Field("", alias="MPP_SECRET_KEY")
+    tempo_recipient: str = Field("", alias="MPP_TEMPO_RECIPIENT")
+    # 4217 is Tempo mainnet, 42431 the Moderato testnet.
+    tempo_chain_id: int = Field(4217, alias="MPP_TEMPO_CHAIN_ID")
+    # Empty selects the chain's default (USDC on mainnet, pathUSD on testnet).
+    tempo_currency: str = Field("", alias="MPP_TEMPO_CURRENCY")
+    # Empty places the replay store beside the credit ledger.
+    store_path: str = Field("", alias="MPP_STORE_PATH")
+
+    def blockers(self) -> list[str]:
+        """Return non-secret reasons the rail cannot be advertised."""
+        blockers: list[str] = []
+        if len(self.secret_key) < 32:
+            blockers.append("secret_key_missing_or_short")
+        if not self.tempo_recipient:
+            blockers.append("recipient_missing")
+        elif not _EVM_ADDRESS_RE.fullmatch(self.tempo_recipient):
+            blockers.append("recipient_malformed")
+        if self.tempo_currency and not _EVM_ADDRESS_RE.fullmatch(self.tempo_currency):
+            blockers.append("asset_malformed")
+        return blockers
+
+    @property
+    def operational(self) -> bool:
+        return self.payments_enabled and not self.blockers()
+
+    @property
+    def network(self) -> str:
+        """Ledger label; deliberately not eip155 so payment IDs keep their case."""
+        return f"tempo:{self.tempo_chain_id}"
+
+
 class PricingSettings(BaseSettings):
     model_config = SettingsConfigDict(extra="ignore")
     """Tiered per-call raw-data pricing in USDC (1 credit = $0.001).
@@ -390,10 +432,10 @@ class ServerSettings(BaseSettings):
         240, alias="DISCOVERY_RATE_LIMIT_MCP_PER_MINUTE"
     )
     discovery_rate_limit_mcp_per_day: int = Field(5000, alias="DISCOVERY_RATE_LIMIT_MCP_PER_DAY")
-    # Free live showcase: one real, attributed price an agent can inspect before
-    # paying. Bounded to an allowlist and served from a short cache so it can
-    # never become a free production feed.
-    showcase_live_enabled: bool = Field(True, alias="SHOWCASE_LIVE_ENABLED")
+    # Free live showcase: one real, attributed price without an account. Off by
+    # default: free live data needs a signed-in connector user, everyone else
+    # pays per call. When on it is bounded to an allowlist and a short cache.
+    showcase_live_enabled: bool = Field(False, alias="SHOWCASE_LIVE_ENABLED")
     showcase_live_symbols: str = Field("BTCUSD", alias="SHOWCASE_LIVE_SYMBOLS")
     showcase_live_cache_seconds: int = Field(5, alias="SHOWCASE_LIVE_CACHE_SECONDS")
     # Audit-derived VWAP coverage gate (see src/vwap_coverage.py). Removes catalog
@@ -562,6 +604,7 @@ class Settings:
         self.blocksize = BlocksizeSettings(**env_kwargs)  # type: ignore[arg-type]
         self.tiingo = TiingoSettings(**env_kwargs)  # type: ignore[arg-type]
         self.x402 = X402Settings(**env_kwargs)  # type: ignore[arg-type]
+        self.mpp = MPPSettings(**env_kwargs)  # type: ignore[arg-type]
         self.pricing = PricingSettings(**env_kwargs)  # type: ignore[arg-type]
         self.server = ServerSettings(**env_kwargs)  # type: ignore[arg-type]
         self.free_tier = FreeTierSettings(**env_kwargs)  # type: ignore[arg-type]

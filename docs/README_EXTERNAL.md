@@ -17,7 +17,7 @@ Blocksize Capital provides:
 
 The public MCP server is read-only and exposes:
 
-- `get_live_sample` (one real, free price for an allowlisted symbol such as BTCUSD)
+- `get_live_sample` (how to get a live sample: free with sign-in, or paid per call)
 - `search_pairs`
 - `list_instruments`
 - `get_pricing_info`
@@ -98,10 +98,9 @@ Free discovery endpoints:
 - `GET /v1/samples/market-data?service=vwap&symbol=BTCUSD` - illustrative
   response shape plus an attributed live purchase handoff, with no payment and
   no live-data claim
-- `GET /v1/samples/live-showcase?symbol=BTCUSD` - one free, real, attributed
-  BTCUSD multi-venue VWAP and bid/ask with freshness, spread, and a
-  recomputable provenance digest, so an agent can inspect data quality before
-  paying; allowlisted symbols only, briefly cached, evaluation licence
+- `GET /v1/samples/live-showcase` - off by default; the response explains the
+  two ways to get live data: free with sign-in through the authenticated
+  connector, or paid per call without an account
 - `GET /v1/samples/pre-trade` - illustrative pre-trade product output with no
   payment and no live-data claim
 - `GET /v1/samples/macro-snapshot` - illustrative multi-asset macro package
